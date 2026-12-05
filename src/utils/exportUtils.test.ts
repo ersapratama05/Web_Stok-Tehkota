@@ -292,6 +292,28 @@ test('Export CSV, PDF, PNG, dan JPG merender catatan kasir lengkap sesuai outlet
     assert.ok(drawnTexts.includes('CATATAN BARANG'));
     assert.equal(drawnTexts.filter((t) => t === '-').length >= 2, true);
 
+    // 3b. Rekapan baru tanpa Choco Series tidak merender header CHOCO SERIES kosong,
+    // sedangkan rekapan historis yang memuat Choco Series tetap merender CHOCO SERIES
+    drawnTexts.length = 0;
+    renderRecordCanvas(makeSampleRecord(), null);
+    assert.ok(drawnTexts.includes('CHOCO SERIES'));
+
+    drawnTexts.length = 0;
+    renderRecordCanvas(
+      makeSampleRecord({
+        stocks: [
+          { category: 'Perlengkapan / Bahan Pokok', name: 'CUP', unit: 'pcs', inQty: 50, outQty: 20, sa: 100, st: 130, so: 130 },
+          { category: 'Perlengkapan / Bahan Pokok', name: 'OREO CRUMBLE', unit: 'pack', inQty: 2, outQty: 1, sa: 3, st: 4, so: 4 },
+          { category: 'Tea Series', name: 'ORI', unit: 'pcs', inQty: 0, outQty: 10, sa: 30, st: 20, so: 20 },
+          { category: 'Yoghurt Series', name: 'LECI', unit: 'pcs', inQty: 0, outQty: 2, sa: 10, st: 8, so: 8 },
+          { category: 'Coffee Series', name: 'CAPPUCINO', unit: 'pcs', inQty: 0, outQty: 1, sa: 8, st: 7, so: 7 },
+        ],
+      }),
+      null
+    );
+    assert.equal(drawnTexts.includes('CHOCO SERIES'), false);
+    assert.ok(drawnTexts.includes('OREO CRUMBLE'));
+
     // 4. Jalankan seluruh 4 fungsi download
     exportRecordToCsv(sampleRecord);
     await exportRecordToImage(sampleRecord, 'png');

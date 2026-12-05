@@ -22,6 +22,7 @@ export const TEH_KOTA_ITEMS: BaseItemConfig[] = [
   { name: 'SUSU UHT', category: 'Perlengkapan / Bahan Pokok', unit: 'kotak', defaultSa: 0 },
   { name: 'SUSU CARNATION', category: 'Perlengkapan / Bahan Pokok', unit: 'kaleng', defaultSa: 0 },
   { name: 'GULA PASIR', category: 'Perlengkapan / Bahan Pokok', unit: 'kg', defaultSa: 0 },
+  { name: 'OREO CRUMBLE', category: 'Perlengkapan / Bahan Pokok', unit: 'pack', defaultSa: 0 },
 
   // B. Yoghurt Series
   { name: 'Yoghurt Lemon', category: 'Yoghurt Series', unit: 'porsi', defaultSa: 0 },
@@ -30,14 +31,7 @@ export const TEH_KOTA_ITEMS: BaseItemConfig[] = [
   { name: 'Yoghurt Blueberry', category: 'Yoghurt Series', unit: 'porsi', defaultSa: 0 },
   { name: 'Yoghurt Strawberry', category: 'Yoghurt Series', unit: 'porsi', defaultSa: 0 },
 
-  // C. Choco Series
-  { name: 'Choco Vanilla', category: 'Choco Series', unit: 'porsi', defaultSa: 0 },
-  { name: 'Choco Matcha', category: 'Choco Series', unit: 'porsi', defaultSa: 0 },
-  { name: 'Choco Banana', category: 'Choco Series', unit: 'porsi', defaultSa: 0 },
-  { name: 'Choco Klepon', category: 'Choco Series', unit: 'porsi', defaultSa: 0 },
-  { name: 'Choco Avocado', category: 'Choco Series', unit: 'porsi', defaultSa: 0 },
-
-  // D. Tea Series
+  // C. Tea Series
   { name: 'DAUN TEH', category: 'Tea Series', unit: 'pack', defaultSa: 0 },
   { name: 'LEMON', category: 'Tea Series', unit: 'porsi', defaultSa: 0 },
   { name: 'LECI', category: 'Tea Series', unit: 'porsi', defaultSa: 0 },
@@ -54,7 +48,7 @@ export const TEH_KOTA_ITEMS: BaseItemConfig[] = [
   { name: 'Royal Choco', category: 'Tea Series', unit: 'porsi', defaultSa: 0 },
   { name: 'TIRAMISU', category: 'Tea Series', unit: 'porsi', defaultSa: 0 },
 
-  // E. Coffee Series
+  // D. Coffee Series
   { name: 'VIETNAM COFFEE', category: 'Coffee Series', unit: 'porsi', defaultSa: 0 },
   { name: 'VANILLA LATE', category: 'Coffee Series', unit: 'porsi', defaultSa: 0 },
   { name: 'AVOCADO COFFEE', category: 'Coffee Series', unit: 'porsi', defaultSa: 0 },
@@ -67,7 +61,6 @@ export const TEH_KOTA_ITEMS: BaseItemConfig[] = [
 export const CATEGORIES_ORDER: ItemCategory[] = [
   'Perlengkapan / Bahan Pokok',
   'Yoghurt Series',
-  'Choco Series',
   'Tea Series',
   'Coffee Series',
 ];

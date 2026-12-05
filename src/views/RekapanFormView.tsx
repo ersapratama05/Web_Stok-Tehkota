@@ -953,7 +953,6 @@ export const RekapanFormView: React.FC<RekapanFormViewProps> = ({
       activeCategory === 'Semua' ||
       (activeCategory === 'Bahan Pokok' && item.category === 'Perlengkapan / Bahan Pokok') ||
       (activeCategory === 'Yoghurt' && item.category === 'Yoghurt Series') ||
-      (activeCategory === 'Choco' && item.category === 'Choco Series') ||
       (activeCategory === 'Tea' && item.category === 'Tea Series') ||
       (activeCategory === 'Coffee' && item.category === 'Coffee Series');
 
@@ -1204,7 +1203,7 @@ export const RekapanFormView: React.FC<RekapanFormViewProps> = ({
 
           {/* Category Filter Buttons */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
-            {['Semua', 'Bahan Pokok', 'Yoghurt', 'Choco', 'Tea', 'Coffee'].map((cat) => (
+            {['Semua', 'Bahan Pokok', 'Yoghurt', 'Tea', 'Coffee'].map((cat) => (
               <button
                 key={cat}
                 type="button"

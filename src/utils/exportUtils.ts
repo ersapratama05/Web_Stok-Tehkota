@@ -253,7 +253,7 @@ export function renderRecordCanvas(
 
   const bahanHeight = headerRowHeight + bahanPokok.length * rowHeight;
   const yoghurtHeight = headerRowHeight + yoghurtSeries.length * rowHeight;
-  const chocoHeight = headerRowHeight + chocoSeries.length * rowHeight;
+  const chocoSectionHeight = chocoSeries.length > 0 ? headerRowHeight + chocoSeries.length * rowHeight + gap : 0;
   const pengeluaranHeight = headerRowHeight + (expCount + 1) * rowHeight;
   const measureCtx = canvas.getContext('2d');
   const noteMaxWidth = colW - 20;
@@ -289,8 +289,7 @@ export function renderRecordCanvas(
     gap +
     yoghurtHeight +
     gap +
-    chocoHeight +
-    gap +
+    chocoSectionHeight +
     pengeluaranHeight +
     gap +
     catatanBarangSection.boxHeight;
@@ -478,8 +477,10 @@ export function renderRecordCanvas(
   leftY = drawStockTable(ctx, 'YOGHURT SERIES', yoghurtSeries, leftX, leftY, '#0f766e');
   leftY += gap;
 
-  leftY = drawStockTable(ctx, 'CHOCO SERIES', chocoSeries, leftX, leftY, '#78350f');
-  leftY += gap;
+  if (chocoSeries.length > 0) {
+    leftY = drawStockTable(ctx, 'CHOCO SERIES', chocoSeries, leftX, leftY, '#78350f');
+    leftY += gap;
+  }
 
   // Pengeluaran
   ctx.fillStyle = '#991b1b';

@@ -21,19 +21,14 @@ var TEH_KOTA_ITEMS = [
   { name: "SUSU UHT", category: "Perlengkapan / Bahan Pokok", unit: "kotak", defaultSa: 0 },
   { name: "SUSU CARNATION", category: "Perlengkapan / Bahan Pokok", unit: "kaleng", defaultSa: 0 },
   { name: "GULA PASIR", category: "Perlengkapan / Bahan Pokok", unit: "kg", defaultSa: 0 },
+  { name: "OREO CRUMBLE", category: "Perlengkapan / Bahan Pokok", unit: "pack", defaultSa: 0 },
   // B. Yoghurt Series
   { name: "Yoghurt Lemon", category: "Yoghurt Series", unit: "porsi", defaultSa: 0 },
   { name: "Yoghurt Leci", category: "Yoghurt Series", unit: "porsi", defaultSa: 0 },
   { name: "Yoghurt Mango", category: "Yoghurt Series", unit: "porsi", defaultSa: 0 },
   { name: "Yoghurt Blueberry", category: "Yoghurt Series", unit: "porsi", defaultSa: 0 },
   { name: "Yoghurt Strawberry", category: "Yoghurt Series", unit: "porsi", defaultSa: 0 },
-  // C. Choco Series
-  { name: "Choco Vanilla", category: "Choco Series", unit: "porsi", defaultSa: 0 },
-  { name: "Choco Matcha", category: "Choco Series", unit: "porsi", defaultSa: 0 },
-  { name: "Choco Banana", category: "Choco Series", unit: "porsi", defaultSa: 0 },
-  { name: "Choco Klepon", category: "Choco Series", unit: "porsi", defaultSa: 0 },
-  { name: "Choco Avocado", category: "Choco Series", unit: "porsi", defaultSa: 0 },
-  // D. Tea Series
+  // C. Tea Series
   { name: "DAUN TEH", category: "Tea Series", unit: "pack", defaultSa: 0 },
   { name: "LEMON", category: "Tea Series", unit: "porsi", defaultSa: 0 },
   { name: "LECI", category: "Tea Series", unit: "porsi", defaultSa: 0 },
@@ -49,7 +44,7 @@ var TEH_KOTA_ITEMS = [
   { name: "TARO", category: "Tea Series", unit: "porsi", defaultSa: 0 },
   { name: "Royal Choco", category: "Tea Series", unit: "porsi", defaultSa: 0 },
   { name: "TIRAMISU", category: "Tea Series", unit: "porsi", defaultSa: 0 },
-  // E. Coffee Series
+  // D. Coffee Series
   { name: "VIETNAM COFFEE", category: "Coffee Series", unit: "porsi", defaultSa: 0 },
   { name: "VANILLA LATE", category: "Coffee Series", unit: "porsi", defaultSa: 0 },
   { name: "AVOCADO COFFEE", category: "Coffee Series", unit: "porsi", defaultSa: 0 },
@@ -70,19 +65,9 @@ function createInitialStockRows(previousStMap) {
       outQty: 0,
       st: sa,
       // SA + 0 - 0 = sa
-      so: sa
+      so: null
+      // SO wajib kosong pada rekapan baru sampai kasir menghitung fisik
     };
-    if (item.name === "CUP") {
-      const positiveSa = Math.max(0, sa);
-      const slops = Math.floor(positiveSa / 50);
-      const remainingPcs = positiveSa % 50;
-      row.cupDetail = {
-        slop: slops,
-        pcs: remainingPcs,
-        rusakPcs: 0,
-        calculatedSo: positiveSa
-      };
-    }
     return row;
   });
 }
@@ -94,6 +79,23 @@ function calculateStokAkhir(sa, inQty, outQty) {
   const inNum = Number(inQty) || 0;
   const outNum = Number(outQty) || 0;
   return Math.round((saNum + inNum - outNum) * 100) / 100;
+}
+var SO_CALCULATOR_PRODUCTS = [
+  "LEMON",
+  "LECI",
+  "PASSION",
+  "MELON",
+  "APEL",
+  "MANGGA",
+  "GRAPE"
+];
+function isProductSoCalculatorItem(name) {
+  return SO_CALCULATOR_PRODUCTS.includes(name);
+}
+function calculateProductEceranPcsSO(eceran, pcs) {
+  const e = Math.max(0, Number(eceran) || 0);
+  const p = Math.max(0, Number(pcs) || 0);
+  return Math.round((e + p) * 100) / 100;
 }
 function convertTransferQtyToStockQty(itemName, qty, unit) {
   const cleanQty = Math.max(0, Number(qty) || 0);
@@ -109,6 +111,54 @@ function calculateHabisGula(gulaAmbil, gulaKemarin, sisaGula, gulaCair) {
   const cair = Number(gulaCair) || 0;
   const result = ambil + kemarin - sisa - cair;
   return Math.round(result * 100) / 100;
+}
+function isValidGulaNumber(value) {
+  if (value === void 0 || value === null || value === "") return false;
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) && num >= 0;
+}
+function calculateGulaKemarinCarryover(sisaGula, gulaCair) {
+  const sisa = Math.max(0, Number(sisaGula) || 0);
+  const cair = Math.max(0, Number(gulaCair) || 0);
+  return Math.round((sisa + cair) * 100) / 100;
+}
+function resolvePreviousGulaCarryover(records, branch, targetDate) {
+  if (!Array.isArray(records) || !branch || !targetDate) {
+    return {
+      hasPreviousRecord: false,
+      hasPreviousGula: false,
+      isIncomplete: false,
+      gulaKemarin: 0
+    };
+  }
+  const priorRecords = records.filter((r) => r && r.branch === branch && typeof r.date === "string" && r.date < targetDate).sort((a, b) => b.date.localeCompare(a.date));
+  const previousRecord = priorRecords[0];
+  if (!previousRecord) {
+    return {
+      hasPreviousRecord: false,
+      hasPreviousGula: false,
+      isIncomplete: false,
+      gulaKemarin: 0
+    };
+  }
+  const gd = previousRecord.gulaDetail;
+  const isComplete = previousRecord.status !== "draft" && Boolean(gd) && isValidGulaNumber(gd?.sisaGula) && isValidGulaNumber(gd?.gulaCair);
+  if (!isComplete) {
+    return {
+      hasPreviousRecord: true,
+      hasPreviousGula: false,
+      isIncomplete: true,
+      previousDate: previousRecord.date,
+      gulaKemarin: 0
+    };
+  }
+  return {
+    hasPreviousRecord: true,
+    hasPreviousGula: true,
+    isIncomplete: false,
+    previousDate: previousRecord.date,
+    gulaKemarin: calculateGulaKemarinCarryover(gd.sisaGula, gd.gulaCair)
+  };
 }
 function validateGulaDetail(gula) {
   const ambil = Number(gula.gulaAmbil) || 0;
@@ -154,6 +204,12 @@ function calculateOmsetAkhir(totalOmset, totalPengeluaran, qris) {
   const pengeluaran = Number(totalPengeluaran) || 0;
   const qrisVal = Number(qris) || 0;
   return omset - pengeluaran - qrisVal;
+}
+function normalizeSoValue(raw) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(0, Math.round(num * 100) / 100);
 }
 function formatDateJakarta(dateObj = /* @__PURE__ */ new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -1442,7 +1498,8 @@ setInterval(() => {
 async function cascadeSubsequentRecords(branch, fromDate, startStocks) {
   const allBranch = await db.getRecords({ branch });
   const subsequentRecords = allBranch.filter((r) => r.date > fromDate).sort((a, b) => a.date.localeCompare(b.date));
-  if (subsequentRecords.length === 0) return;
+  if (subsequentRecords.length === 0) return [];
+  const updatedRecords = [];
   let currentPrevStocks = startStocks;
   for (const subRecord of subsequentRecords) {
     let changed = false;
@@ -1460,16 +1517,18 @@ async function cascadeSubsequentRecords(branch, fromDate, startStocks) {
     if (changed) {
       subRecord.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       await db.upsertRecord(subRecord);
+      updatedRecords.push(subRecord);
     }
     currentPrevStocks = subRecord.stocks;
   }
+  return updatedRecords;
 }
 async function recalculateBranchChainAfterDelete(branch, deletedDate) {
   const allBranch = await db.getRecords({ branch });
   const priorRecords = allBranch.filter((r) => r.date < deletedDate).sort((a, b) => b.date.localeCompare(a.date));
   const subsequentRecords = allBranch.filter((r) => r.date > deletedDate).sort((a, b) => a.date.localeCompare(b.date));
-  if (subsequentRecords.length === 0) return;
-  const baseStocks = priorRecords[0]?.stocks || createInitialStockRows();
+  if (subsequentRecords.length === 0) return [];
+  const updatedRecords = [];
   const startMap = /* @__PURE__ */ new Map();
   if (priorRecords[0]) {
     for (const item of priorRecords[0].stocks) {
@@ -1494,6 +1553,7 @@ async function recalculateBranchChainAfterDelete(branch, deletedDate) {
     if (changed) {
       subRecord.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       await db.upsertRecord(subRecord);
+      updatedRecords.push(subRecord);
     }
     const nextMap = /* @__PURE__ */ new Map();
     for (const row of subRecord.stocks) {
@@ -1501,10 +1561,11 @@ async function recalculateBranchChainAfterDelete(branch, deletedDate) {
     }
     currentMap = nextMap;
   }
+  return updatedRecords;
 }
 async function getCarryoverForDate(branch, targetDate) {
   const allBranch = await db.getRecords({ branch });
-  const priorRecords = allBranch.filter((r) => r.date < targetDate).sort((a, b) => b.date.localeCompare(a.date));
+  const priorRecords = allBranch.filter((r) => r.branch === branch && typeof r.date === "string" && r.date < targetDate).sort((a, b) => b.date.localeCompare(a.date));
   const previousRecord = priorRecords[0];
   if (!previousRecord) {
     const map2 = {};
@@ -1514,6 +1575,7 @@ async function getCarryoverForDate(branch, targetDate) {
     return {
       hasPrevious: false,
       hasPreviousGula: false,
+      previousGulaIncomplete: false,
       previousDate: void 0,
       previousRecordId: void 0,
       stocks: map2,
@@ -1524,14 +1586,15 @@ async function getCarryoverForDate(branch, targetDate) {
   for (const item of previousRecord.stocks) {
     map[item.name] = item.st;
   }
-  const prevSisaGula = previousRecord.gulaDetail ? Number(previousRecord.gulaDetail.sisaGula) || 0 : 0;
+  const sugarCarryover = resolvePreviousGulaCarryover(allBranch, branch, targetDate);
   return {
     hasPrevious: true,
-    hasPreviousGula: Boolean(previousRecord.gulaDetail),
+    hasPreviousGula: sugarCarryover.hasPreviousGula,
+    previousGulaIncomplete: sugarCarryover.isIncomplete,
     previousDate: previousRecord.date,
     previousRecordId: previousRecord.id,
     stocks: map,
-    gulaKemarin: prevSisaGula
+    gulaKemarin: sugarCarryover.gulaKemarin
   };
 }
 async function applyTransferStockToBranch(params) {
@@ -1556,13 +1619,15 @@ async function applyTransferStockToBranch(params) {
       totalPengeluaran: 0,
       qris: 0,
       omsetAkhir: 0,
-      gulaDetail: {
+      gulaDetail: carryover.hasPreviousGula ? {
         gulaAmbil: 0,
         gulaKemarin: carryover.gulaKemarin,
         sisaGula: carryover.gulaKemarin,
         gulaCair: 0,
         habisGula: 0
-      },
+      } : void 0,
+      catatanGrab: "",
+      catatanBarang: "",
       notes: "",
       revisionCount: 0,
       auditLogs: []
@@ -1621,7 +1686,7 @@ async function applyTransferStockToBranch(params) {
   record.auditLogs = [auditEntry, ...record.auditLogs || []];
   await db.upsertRecord(record);
   await db.appendAuditLog(auditEntry);
-  await cascadeSubsequentRecords(branch, date, record.stocks);
+  const cascaded = await cascadeSubsequentRecords(branch, date, record.stocks);
   broadcastSyncEvent({
     event: "record_updated",
     branch,
@@ -1631,6 +1696,16 @@ async function applyTransferStockToBranch(params) {
     auditLog: auditEntry,
     timestamp: now
   });
+  for (const subRec of cascaded) {
+    broadcastSyncEvent({
+      event: "record_updated",
+      branch,
+      date: subRec.date,
+      record: subRec,
+      editedBy: operatorName,
+      timestamp: subRec.updatedAt || now
+    });
+  }
   return record;
 }
 app.get("/api", async (_req, res) => {
@@ -1939,7 +2014,7 @@ app.get("/api/records", requireAuth, async (req, res) => {
   if (query) {
     const q = query.toLowerCase();
     list = list.filter(
-      (r) => r.date.includes(q) || r.branch.toLowerCase().includes(q) || r.createdBy && r.createdBy.toLowerCase().includes(q) || r.lastEditedBy && r.lastEditedBy.toLowerCase().includes(q) || r.notes && r.notes.toLowerCase().includes(q)
+      (r) => r.date.includes(q) || r.branch.toLowerCase().includes(q) || r.createdBy && r.createdBy.toLowerCase().includes(q) || r.lastEditedBy && r.lastEditedBy.toLowerCase().includes(q) || r.notes && r.notes.toLowerCase().includes(q) || r.catatanGrab && r.catatanGrab.toLowerCase().includes(q) || r.catatanBarang && r.catatanBarang.toLowerCase().includes(q)
     );
   }
   list.sort((a, b) => b.date.localeCompare(a.date));
@@ -1972,7 +2047,9 @@ app.post("/api/records", requireAuth, async (req, res) => {
       qris = 0,
       omsetAkhir: bodyOmsetAkhir,
       gulaDetail,
-      notes = "",
+      catatanGrab,
+      catatanBarang,
+      notes,
       mode,
       // optional: 'create' | 'update'
       expectedUpdatedAt,
@@ -2027,16 +2104,36 @@ app.post("/api/records", requireAuth, async (req, res) => {
     const targetExisting = sameBranchDateRecord || existingRecord;
     const isUpdate = Boolean(targetExisting);
     const recordId = targetExisting?.id || id || `rek_${branch.toLowerCase()}_${date.replace(/-/g, "")}`;
-    const normalizedStocks = Array.isArray(stocks) ? stocks.map((s) => ({
-      ...s,
-      sa: Number(s.sa) || 0,
-      inQty: Math.max(0, Number(s.inQty) || 0),
-      outQty: Math.max(0, Number(s.outQty) || 0),
-      st: calculateStokAkhir(s.sa, s.inQty, s.outQty),
-      so: Number(s.so) || 0
-    })) : [];
+    const priorCarryover = await getCarryoverForDate(branch, date);
+    const normalizedStocks = Array.isArray(stocks) ? stocks.map((s) => {
+      const hasProductDetail = isProductSoCalculatorItem(s.name) && s.soDetail && typeof s.soDetail === "object";
+      const normalizedSoDetail = hasProductDetail ? {
+        eceran: Math.max(0, Number(s.soDetail.eceran) || 0),
+        pcs: Math.max(0, Number(s.soDetail.pcs) || 0),
+        calculatedSo: calculateProductEceranPcsSO(s.soDetail.eceran, s.soDetail.pcs)
+      } : void 0;
+      const anchoredSa = priorCarryover.hasPrevious && priorCarryover.stocks[s.name] !== void 0 ? priorCarryover.stocks[s.name] : Number(s.sa) || 0;
+      const inQty = Math.max(0, Number(s.inQty) || 0);
+      const outQty = Math.max(0, Number(s.outQty) || 0);
+      return {
+        ...s,
+        sa: anchoredSa,
+        inQty,
+        outQty,
+        st: calculateStokAkhir(anchoredSa, inQty, outQty),
+        so: normalizedSoDetail ? normalizedSoDetail.calculatedSo : normalizeSoValue(s.so),
+        ...normalizedSoDetail ? { soDetail: normalizedSoDetail } : {}
+      };
+    }) : [];
     const totalPengeluaran = calculateTotalPengeluaran(expenses);
     const qrisNum = Number(qris) || 0;
+    const normalizeOptionalNote = (incoming, existingVal) => {
+      if (incoming === void 0) return existingVal || "";
+      return typeof incoming === "string" ? incoming : String(incoming ?? "");
+    };
+    const normalizedCatatanGrab = normalizeOptionalNote(catatanGrab, targetExisting?.catatanGrab);
+    const normalizedCatatanBarang = normalizeOptionalNote(catatanBarang, targetExisting?.catatanBarang);
+    const normalizedNotes = normalizeOptionalNote(notes, targetExisting?.notes);
     const hasExplicitOmsetAkhir = bodyOmsetAkhir !== void 0 && bodyOmsetAkhir !== null;
     const omsetAkhir = hasExplicitOmsetAkhir ? Number(bodyOmsetAkhir) || 0 : calculateOmsetAkhir(totalOmset, totalPengeluaran, qrisNum);
     const computedTotalOmset = calculateOmsetKotor(totalPengeluaran, qrisNum, omsetAkhir);
@@ -2090,19 +2187,48 @@ app.post("/api/records", requireAuth, async (req, res) => {
       if (Array.isArray(normalizedStocks) && Array.isArray(targetExisting.stocks)) {
         for (const newS of normalizedStocks) {
           const oldS = targetExisting.stocks.find((s) => s.name === newS.name);
-          if (oldS && (oldS.st !== newS.st || oldS.so !== newS.so || oldS.inQty !== newS.inQty || oldS.outQty !== newS.outQty)) {
+          if (oldS && (oldS.st !== newS.st || (oldS.so ?? null) !== (newS.so ?? null) || oldS.inQty !== newS.inQty || oldS.outQty !== newS.outQty)) {
             changes.push({
               field: `stock_${newS.name}`,
               label: `Stok ${newS.name}`,
-              before: `IN:${oldS.inQty} OUT:${oldS.outQty} ST:${oldS.st} SO:${oldS.so}`,
-              after: `IN:${newS.inQty} OUT:${newS.outQty} ST:${newS.st} SO:${newS.so}`
+              before: `IN:${oldS.inQty} OUT:${oldS.outQty} ST:${oldS.st} SO:${oldS.so ?? "-"}`,
+              after: `IN:${newS.inQty} OUT:${newS.outQty} ST:${newS.st} SO:${newS.so ?? "-"}`
             });
           }
         }
       }
+      if ((targetExisting.catatanGrab || "") !== normalizedCatatanGrab) {
+        changes.push({
+          field: "catatanGrab",
+          label: "Catatan Grab",
+          before: targetExisting.catatanGrab || "-",
+          after: normalizedCatatanGrab || "-"
+        });
+      }
+      if ((targetExisting.catatanBarang || "") !== normalizedCatatanBarang) {
+        changes.push({
+          field: "catatanBarang",
+          label: "Catatan Barang",
+          before: targetExisting.catatanBarang || "-",
+          after: normalizedCatatanBarang || "-"
+        });
+      }
+      if ((targetExisting.notes || "") !== normalizedNotes) {
+        changes.push({
+          field: "notes",
+          label: "Catatan Tambahan Kasir / Outlet",
+          before: targetExisting.notes || "-",
+          after: normalizedNotes || "-"
+        });
+      }
     }
     let auditEntry;
     if (!isUpdate || changes.length > 0) {
+      const combinedNoteSummary = [
+        normalizedCatatanGrab ? `Grab: ${normalizedCatatanGrab}` : "",
+        normalizedCatatanBarang ? `Barang: ${normalizedCatatanBarang}` : "",
+        normalizedNotes
+      ].filter(Boolean).join(" | ");
       auditEntry = {
         id: `audit_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         recordId,
@@ -2111,7 +2237,7 @@ app.post("/api/records", requireAuth, async (req, res) => {
         date,
         editedBy: editorName,
         timestamp: now,
-        note: !isUpdate ? `Membuat rekapan baru Cabang ${branch}` : notes || "Perubahan data rekapan dari perangkat",
+        note: !isUpdate ? `Membuat rekapan baru Cabang ${branch}` : combinedNoteSummary || "Perubahan data rekapan dari perangkat",
         changes: !isUpdate ? [
           {
             field: "create",
@@ -2144,13 +2270,13 @@ app.post("/api/records", requireAuth, async (req, res) => {
       qris: qrisNum,
       omsetAkhir,
       gulaDetail: normalizedGula || void 0,
-      notes,
+      catatanGrab: normalizedCatatanGrab,
+      catatanBarang: normalizedCatatanBarang,
+      notes: normalizedNotes,
       auditLogs: mergedLogs
     };
     await db.upsertRecord(newRecord);
-    if (newRecord.status !== "draft") {
-      await cascadeSubsequentRecords(branch, date, newRecord.stocks);
-    }
+    const cascaded = await cascadeSubsequentRecords(branch, date, newRecord.stocks);
     broadcastSyncEvent({
       event: isUpdate ? "record_updated" : "record_created",
       branch,
@@ -2160,6 +2286,16 @@ app.post("/api/records", requireAuth, async (req, res) => {
       auditLog: auditEntry,
       timestamp: now
     });
+    for (const subRec of cascaded) {
+      broadcastSyncEvent({
+        event: "record_updated",
+        branch,
+        date: subRec.date,
+        record: subRec,
+        editedBy: editorName,
+        timestamp: subRec.updatedAt || now
+      });
+    }
     res.json({
       success: true,
       message: isUpdate ? "Perubahan rekapan berhasil disimpan ke database pusat!" : status === "draft" ? "Draf rekapan berhasil disimpan" : "Rekapan berhasil disimpan ke database pusat!",
@@ -2203,7 +2339,10 @@ app.delete("/api/records/:id", requireAuth, async (req, res) => {
     if (!deleteResult) {
       return res.status(404).json({ error: "Rekapan sudah tidak ada di database" });
     }
-    await recalculateBranchChainAfterDelete(deleteResult.deleted.branch, deleteResult.deleted.date);
+    const cascadedAfterDelete = await recalculateBranchChainAfterDelete(
+      deleteResult.deleted.branch,
+      deleteResult.deleted.date
+    );
     broadcastSyncEvent({
       event: "record_deleted",
       branch: deleteResult.deleted.branch,
@@ -2213,6 +2352,16 @@ app.delete("/api/records/:id", requireAuth, async (req, res) => {
       auditLog: deleteResult.auditEntry,
       timestamp: now
     });
+    for (const subRec of cascadedAfterDelete) {
+      broadcastSyncEvent({
+        event: "record_updated",
+        branch: subRec.branch,
+        date: subRec.date,
+        record: subRec,
+        editedBy: req.authUser.name,
+        timestamp: subRec.updatedAt || now
+      });
+    }
     res.json({
       success: true,
       message: `Rekapan Cabang ${deleteResult.deleted.branch} (${deleteResult.deleted.date}) berhasil dihapus permanen dari database.`,
@@ -2875,7 +3024,7 @@ app.post("/api/ai/analyze", requireAuth, async (req, res) => {
       });
     }
     const dataSummary = relevantRecords.map((r) => {
-      const topOut = [...r.stocks].sort((a, b) => b.outQty - a.outQty).slice(0, 5).map((i) => `${i.name}: OUT ${i.outQty} (${i.unit}), ST ${i.st}, SO ${i.so}`);
+      const topOut = [...r.stocks].sort((a, b) => b.outQty - a.outQty).slice(0, 5).map((i) => `${i.name}: OUT ${i.outQty} (${i.unit}), ST ${i.st}, SO ${i.so ?? "-"}`);
       const cup = r.stocks.find((s) => s.name === "CUP");
       return {
         id: r.id,
@@ -2888,7 +3037,7 @@ app.post("/api/ai/analyze", requireAuth, async (req, res) => {
         habisGulaKg: r.gulaDetail?.habisGula || 0,
         cupSold: cup?.outQty || 0,
         cupRusak: cup?.cupDetail?.rusakPcs || 0,
-        cupSO: cup?.so || 0,
+        cupSO: cup?.so ?? null,
         topOutItems: topOut,
         expensesList: r.expenses.map((e) => `${e.name}: Rp ${e.amount}`)
       };
@@ -3024,14 +3173,27 @@ app.post("/api/sync", requireAuth, async (req, res) => {
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const existing = await db.getRecordByBranchDate(rec.branch, rec.date);
-      const normalizedStocks = Array.isArray(rec.stocks) ? rec.stocks.map((s) => ({
-        ...s,
-        sa: Number(s.sa) || 0,
-        inQty: Math.max(0, Number(s.inQty) || 0),
-        outQty: Math.max(0, Number(s.outQty) || 0),
-        st: calculateStokAkhir(s.sa, s.inQty, s.outQty),
-        so: Number(s.so) || 0
-      })) : [];
+      const priorCarryover = await getCarryoverForDate(rec.branch, rec.date);
+      const normalizedStocks = Array.isArray(rec.stocks) ? rec.stocks.map((s) => {
+        const hasProductDetail = isProductSoCalculatorItem(s.name) && s.soDetail && typeof s.soDetail === "object";
+        const normalizedSoDetail = hasProductDetail ? {
+          eceran: Math.max(0, Number(s.soDetail.eceran) || 0),
+          pcs: Math.max(0, Number(s.soDetail.pcs) || 0),
+          calculatedSo: calculateProductEceranPcsSO(s.soDetail.eceran, s.soDetail.pcs)
+        } : void 0;
+        const anchoredSa = priorCarryover.hasPrevious && priorCarryover.stocks[s.name] !== void 0 ? priorCarryover.stocks[s.name] : Number(s.sa) || 0;
+        const inQty = Math.max(0, Number(s.inQty) || 0);
+        const outQty = Math.max(0, Number(s.outQty) || 0);
+        return {
+          ...s,
+          sa: anchoredSa,
+          inQty,
+          outQty,
+          st: calculateStokAkhir(anchoredSa, inQty, outQty),
+          so: normalizedSoDetail ? normalizedSoDetail.calculatedSo : normalizeSoValue(s.so),
+          ...normalizedSoDetail ? { soDetail: normalizedSoDetail } : {}
+        };
+      }) : [];
       const totalPengeluaran = calculateTotalPengeluaran(rec.expenses || []);
       const qrisNum = Number(rec.qris) || 0;
       const hasExplicitOmsetAkhir = rec.omsetAkhir !== void 0 && rec.omsetAkhir !== null;
@@ -3067,6 +3229,10 @@ app.post("/api/sync", requireAuth, async (req, res) => {
           }
         ]
       };
+      const normalizeSyncNote = (incoming, existingVal) => {
+        if (incoming === void 0) return existingVal || "";
+        return typeof incoming === "string" ? incoming : String(incoming ?? "");
+      };
       const savedRec = {
         ...rec,
         id: existing?.id || rec.id || `rek_${rec.branch.toLowerCase()}_${rec.date.replace(/-/g, "")}`,
@@ -3083,13 +3249,14 @@ app.post("/api/sync", requireAuth, async (req, res) => {
         qris: qrisNum,
         omsetAkhir,
         gulaDetail: normalizedGula,
+        catatanGrab: normalizeSyncNote(rec.catatanGrab, existing?.catatanGrab),
+        catatanBarang: normalizeSyncNote(rec.catatanBarang, existing?.catatanBarang),
+        notes: normalizeSyncNote(rec.notes, existing?.notes),
         auditLogs: [auditEntry, ...existing?.auditLogs || []]
       };
       await db.upsertRecord(savedRec);
       await db.appendAuditLog(auditEntry);
-      if (savedRec.status !== "draft") {
-        await cascadeSubsequentRecords(savedRec.branch, savedRec.date, savedRec.stocks);
-      }
+      await cascadeSubsequentRecords(savedRec.branch, savedRec.date, savedRec.stocks);
       syncedRecords.push(savedRec);
       count++;
     }

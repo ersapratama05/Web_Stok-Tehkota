@@ -19,7 +19,7 @@ import {
   resolvePreviousGulaCarryover,
   SO_CALCULATOR_PRODUCTS,
 } from './calculations';
-import { createInitialStockRows } from './itemsList';
+import { CATEGORIES_ORDER, createInitialStockRows, TEH_KOTA_ITEMS } from './itemsList';
 
 test('Rumus ST = SA + IN - OUT', () => {
   // SA: 100, IN: 50, OUT: 30 -> ST: 120
@@ -439,5 +439,65 @@ test('hasMeaningfulDraftContent membedakan draf kosong (phantom draft) vs draf d
   stocksWithZeroSo[0].so = 0;
   assert.equal(hasMeaningfulDraftContent({ stocks: stocksWithZeroSo }), true);
 });
+
+test('Daftar item aktif menghapus Choco Series dan menambahkan bahan pokok OREO CRUMBLE', () => {
+  assert.equal(
+    TEH_KOTA_ITEMS.some((item) => item.category === 'Choco Series'),
+    false,
+    'Kategori Choco Series tidak boleh ada di daftar item aktif'
+  );
+  assert.equal(CATEGORIES_ORDER.includes('Choco Series'), false);
+
+  // Pastikan Royal Choco di Tea Series tetap ada
+  const royalChoco = TEH_KOTA_ITEMS.find((item) => item.name === 'Royal Choco');
+  assert.equal(royalChoco?.category, 'Tea Series');
+
+  // Pastikan OREO CRUMBLE masuk di Perlengkapan / Bahan Pokok dengan format satuan baku
+  const oreo = TEH_KOTA_ITEMS.find((item) => item.name === 'OREO CRUMBLE');
+  assert.deepEqual(oreo, {
+    name: 'OREO CRUMBLE',
+    category: 'Perlengkapan / Bahan Pokok',
+    unit: 'pack',
+    defaultSa: 0,
+  });
+
+  // Hari pertama setelah update (belum ada carryover OREO CRUMBLE) -> SA = 0, ST = 0, SO = null
+  const freshDay1 = createInitialStockRows({ CUP: 100 });
+  const oreoDay1 = freshDay1.find((r) => r.name === 'OREO CRUMBLE');
+  assert.equal(oreoDay1?.sa, 0);
+  assert.equal(oreoDay1?.st, 0);
+  assert.equal(oreoDay1?.so, null);
+  assert.equal(freshDay1.some((r) => r.category === 'Choco Series'), false);
+
+  // Hari berikutnya membawa carryover ST OREO CRUMBLE dengan aman
+  const freshDay2 = createInitialStockRows({ CUP: 100, 'OREO CRUMBLE': 4 });
+  const oreoDay2 = freshDay2.find((r) => r.name === 'OREO CRUMBLE');
+  assert.equal(oreoDay2?.sa, 4);
+  assert.equal(oreoDay2?.st, 4);
+
+  // Rekonsiliasi draf lama yang masih memuat Choco Series membersihkan item Choco Series dan menambahkan OREO CRUMBLE
+  const legacyDraftStocks = [
+    ...createInitialStockRows({ CUP: 50 }),
+    {
+      name: 'Choco Vanilla',
+      category: 'Choco Series' as const,
+      unit: 'porsi',
+      sa: 5,
+      inQty: 0,
+      outQty: 1,
+      st: 4,
+      so: 4,
+    },
+  ];
+  const reconciled = reconcileStockRowsWithCarryover(
+    legacyDraftStocks,
+    { CUP: 50, 'OREO CRUMBLE': 3 },
+    createInitialStockRows({ CUP: 50, 'OREO CRUMBLE': 3 })
+  );
+  assert.equal(reconciled.changed, true);
+  assert.equal(reconciled.stocks.some((r) => r.category === 'Choco Series'), false);
+  assert.equal(reconciled.stocks.find((r) => r.name === 'OREO CRUMBLE')?.sa, 3);
+});
+
 
 

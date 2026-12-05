@@ -16,7 +16,7 @@ export interface User {
 export type ItemCategory =
   | 'Perlengkapan / Bahan Pokok'
   | 'Yoghurt Series'
-  | 'Choco Series'
+  | 'Choco Series' // Legacy category kept for historical records
   | 'Tea Series'
   | 'Coffee Series';
 
