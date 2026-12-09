@@ -272,4 +272,14 @@ test('Suara pembuka lokal tersedia offline, menyimpan preferensi ON/OFF, dan men
     (globalThis as any).window = origWindow;
     (globalThis as any).Audio = origAudio;
   }
+
+  // 5. Verifikasi struktur SplashScreen sesuai desain terbaru (tanpa tombol Suara: ON, Lewati, Aktifkan Suara Sapaan; memiliki Masuk Outlet)
+  const splashSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SplashScreen.tsx'),
+    'utf-8'
+  );
+  assert.equal(splashSource.includes('Masuk Outlet'), true, 'SplashScreen wajib memiliki tombol Masuk Outlet');
+  assert.equal(splashSource.includes('Aktifkan Suara Sapaan'), false, 'Tombol Aktifkan Suara Sapaan harus dihapus');
+  assert.equal(splashSource.includes('Suara:'), false, 'Tombol Suara ON/OFF tidak boleh ada di SplashScreen');
+  assert.equal(splashSource.includes('>Lewati<'), false, 'Tombol Lewati tidak boleh ada di SplashScreen');
 });

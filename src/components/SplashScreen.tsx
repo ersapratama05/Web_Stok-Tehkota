@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { ArrowRight, Store } from 'lucide-react';
 import {
   isSplashSoundEnabled,
   playSplashGreetingSound,
-  setSplashSoundEnabled,
   stopSplashGreetingSound,
 } from '../utils/splashSound';
 
@@ -12,89 +11,127 @@ interface SplashScreenProps {
   durationMs?: number;
 }
 
+type AudioPlayPhase = 'disabled' | 'pending' | 'playing' | 'played' | 'blocked';
+
 export const SplashScreen: React.FC<SplashScreenProps> = ({
   onFinish,
-  durationMs = 2600,
+  durationMs = 2200,
 }) => {
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isSplashSoundEnabled());
-  const [soundBlocked, setSoundBlocked] = useState<boolean>(false);
   const [isLeaving, setIsLeaving] = useState<boolean>(false);
 
-  const hasTriggeredSoundRef = useRef<boolean>(false);
+  const hasAttemptedMountPlayRef = useRef<boolean>(false);
+  const playPhaseRef = useRef<AudioPlayPhase>(
+    isSplashSoundEnabled() ? 'pending' : 'disabled'
+  );
   const finishedRef = useRef<boolean>(false);
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioWaitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const triggerFinish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
+  const beginExitTransition = useCallback(() => {
+    if (audioWaitTimerRef.current) {
+      clearTimeout(audioWaitTimerRef.current);
+      audioWaitTimerRef.current = null;
+    }
+    if (fadeTimerRef.current) {
+      clearTimeout(fadeTimerRef.current);
+    }
     setIsLeaving(true);
     fadeTimerRef.current = setTimeout(() => {
-      stopSplashGreetingSound();
       onFinish();
-    }, 360);
+    }, 320);
   }, [onFinish]);
 
-  const scheduleAutoDismiss = useCallback(
-    (delayMs: number) => {
-      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
-      dismissTimerRef.current = setTimeout(() => {
-        triggerFinish();
-      }, delayMs);
-    },
-    [triggerFinish]
-  );
-
   useEffect(() => {
-    scheduleAutoDismiss(durationMs);
+    if (!hasAttemptedMountPlayRef.current) {
+      hasAttemptedMountPlayRef.current = true;
 
-    if (!hasTriggeredSoundRef.current && isSplashSoundEnabled()) {
-      hasTriggeredSoundRef.current = true;
-      playSplashGreetingSound().then((res) => {
-        if (res.blocked) {
-          setSoundBlocked(true);
-        }
-      });
+      if (!isSplashSoundEnabled()) {
+        playPhaseRef.current = 'disabled';
+        stopSplashGreetingSound();
+      } else {
+        playPhaseRef.current = 'pending';
+        playSplashGreetingSound({
+          onEnded: () => {
+            playPhaseRef.current = 'played';
+          },
+          onError: () => {
+            if (playPhaseRef.current === 'pending' || playPhaseRef.current === 'playing') {
+              playPhaseRef.current = 'blocked';
+            }
+          },
+        }).then((res) => {
+          // Do not overwrite state if user already triggered Masuk Outlet
+          if (finishedRef.current) return;
+          if (res.played) {
+            if (playPhaseRef.current !== 'played') {
+              playPhaseRef.current = 'playing';
+            }
+          } else if (res.blocked) {
+            playPhaseRef.current = 'blocked';
+          } else if (!isSplashSoundEnabled()) {
+            playPhaseRef.current = 'disabled';
+          }
+        });
+      }
     }
 
     return () => {
-      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+      if (audioWaitTimerRef.current) clearTimeout(audioWaitTimerRef.current);
       if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
-      stopSplashGreetingSound();
+      if (!finishedRef.current) {
+        stopSplashGreetingSound();
+      }
     };
-  }, [durationMs, scheduleAutoDismiss]);
+  }, []);
 
-  const handleToggleSound = async () => {
-    const next = !soundEnabled;
-    setSoundEnabled(next);
-    setSplashSoundEnabled(next);
+  const handleEnterOutlet = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
 
-    if (!next) {
-      setSoundBlocked(false);
+    // 1. Jika pengaturan suara Profil OFF: jangan putar audio sama sekali
+    if (!isSplashSoundEnabled()) {
+      playPhaseRef.current = 'disabled';
       stopSplashGreetingSound();
+      beginExitTransition();
       return;
     }
 
-    // Clicking ON counts as user gesture; play greeting once if not yet played cleanly
-    scheduleAutoDismiss(2000);
-    const res = await playSplashGreetingSound({ force: true });
-    setSoundBlocked(res.blocked);
-  };
+    // 2. Jika suara sudah diputar atau sedang berbunyi otomatis dari pembukaan awal: jangan putar ganda
+    if (playPhaseRef.current === 'playing' || playPhaseRef.current === 'played') {
+      beginExitTransition();
+      return;
+    }
 
-  const handleActivateBlockedSound = async () => {
-    setSoundEnabled(true);
-    setSplashSoundEnabled(true);
-    // Give enough time for the 1.75s greeting audio before closing
-    scheduleAutoDismiss(2000);
-    const res = await playSplashGreetingSound({ force: true });
-    setSoundBlocked(res.blocked);
-  };
+    // 3. Jika autoplay diblokir browser/iPhone Safari (atau masih pending di Safari):
+    // Putar audio sapaan tepat saat tombol "Masuk Outlet" ditekan (user gesture valid),
+    // tunggu hingga selesai (maks 2.3 detik pengaman), lalu arahkan ke halaman outlet.
+    let exited = false;
+    const exitOnce = () => {
+      if (exited) return;
+      exited = true;
+      playPhaseRef.current = 'played';
+      beginExitTransition();
+    };
+
+    playPhaseRef.current = 'playing';
+    audioWaitTimerRef.current = setTimeout(exitOnce, 2300);
+
+    playSplashGreetingSound({
+      onEnded: exitOnce,
+      onError: exitOnce,
+    }).then((res) => {
+      if (!res.played) {
+        exitOnce();
+      }
+    });
+  }, [beginExitTransition]);
 
   return (
     <div
-      role="status"
-      aria-label="Memuat Aplikasi Rekapan Teh Kota"
-      className={`fixed inset-0 z-[100] flex flex-col justify-between bg-gradient-to-b from-[#064e3b] via-[#047857] to-[#022c22] text-white select-none transition-all duration-300 ease-out ${
+      role="dialog"
+      aria-modal="true"
+      aria-label="Pembuka Aplikasi Rekapan Teh Kota"
+      className={`fixed inset-0 z-[100] flex flex-col justify-between overflow-y-auto bg-gradient-to-b from-[#064e3b] via-[#047857] to-[#022c22] text-white select-none transition-all duration-300 ease-out ${
         isLeaving ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
@@ -127,33 +164,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         }
       `}</style>
 
-      {/* Top Controls: Sound Toggle + Skip */}
-      <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5">
-        <button
-          type="button"
-          onClick={handleToggleSound}
-          aria-pressed={soundEnabled}
-          className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer backdrop-blur-xs whitespace-nowrap"
-        >
-          {soundEnabled ? (
-            <Volume2 className="w-4 h-4 text-amber-300" />
-          ) : (
-            <VolumeX className="w-4 h-4 text-emerald-200/80" />
-          )}
-          <span>Suara: {soundEnabled ? 'ON' : 'OFF'}</span>
-        </button>
+      {/* Top breathing spacer */}
+      <div className="shrink-0 h-6 sm:h-10" aria-hidden="true" />
 
-        <button
-          type="button"
-          onClick={triggerFinish}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-emerald-100 hover:text-white transition cursor-pointer whitespace-nowrap"
-        >
-          Lewati
-        </button>
-      </div>
-
-      {/* Center Mascot + Brand Wordmark */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
+      {/* Center Mascot + Brand Wordmark + Primary Action */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-4 text-center">
         {/* Soft ambient brand glow */}
         <div
           aria-hidden="true"
@@ -161,14 +176,20 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         />
 
         {/* Animated Cute Teh Kota Cup Mascot with Official Emblem */}
-        <div className="relative w-44 h-48 sm:w-48 sm:h-52 flex items-center justify-center tk-anim-cup" style={{ animation: 'tehkota-cup-bob 2.2s ease-in-out infinite' }}>
+        <div
+          className="relative w-36 h-40 sm:w-48 sm:h-52 flex items-center justify-center tk-anim-cup"
+          style={{ animation: 'tehkota-cup-bob 2.2s ease-in-out infinite' }}
+        >
           <svg
             viewBox="0 0 200 220"
             className="w-full h-full drop-shadow-[0_18px_28px_rgba(0,0,0,0.35)]"
             aria-hidden="true"
           >
             {/* Swaying tea leaves + straw */}
-            <g className="tk-anim-leaf" style={{ transformOrigin: '100px 54px', animation: 'tehkota-leaf-sway 2.4s ease-in-out infinite' }}>
+            <g
+              className="tk-anim-leaf"
+              style={{ transformOrigin: '100px 54px', animation: 'tehkota-leaf-sway 2.4s ease-in-out infinite' }}
+            >
               {/* Golden Straw */}
               <path
                 d="M122 14 L108 58"
@@ -323,7 +344,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           </svg>
 
           {/* Official Teh Kota Logo Badge on Cup */}
-          <div className="absolute bottom-4 w-12 h-12 rounded-full bg-white p-0.5 shadow-lg border-2 border-amber-300 overflow-hidden flex items-center justify-center">
+          <div className="absolute bottom-3 sm:bottom-4 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white p-0.5 shadow-lg border-2 border-amber-300 overflow-hidden flex items-center justify-center">
             <img
               src="/assets/aistudio/image_764559de.png"
               alt="Logo Teh Kota"
@@ -336,37 +357,37 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         </div>
 
         {/* Brand Typography */}
-        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-white mt-3">
+        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-white mt-2">
           TEH KOTA
         </h1>
         <p className="text-sm sm:text-base font-medium text-emerald-100 mt-1.5 tracking-wide">
           Sistem Operasional Terpusat
         </p>
 
-        {/* Browser Autoplay Blocked Helper Button */}
-        {soundBlocked && soundEnabled && (
-          <button
-            type="button"
-            onClick={handleActivateBlockedSound}
-            className="mt-5 min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-bold text-xs shadow-lg flex items-center gap-2 transition active:scale-95 cursor-pointer"
-          >
-            <Volume2 className="w-4 h-4" />
-            <span>Aktifkan Suara Sapaan</span>
-          </button>
-        )}
+        {/* Primary Action Button: Masuk Outlet */}
+        <button
+          type="button"
+          onClick={handleEnterOutlet}
+          disabled={isLeaving}
+          className="mt-6 min-h-[48px] px-7 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-emerald-950 font-extrabold text-sm sm:text-base tracking-wide shadow-[0_12px_28px_rgba(251,191,36,0.32)] border-2 border-amber-200/80 inline-flex items-center justify-center gap-2.5 transition-all duration-200 active:scale-[0.97] disabled:opacity-70 cursor-pointer"
+        >
+          <Store className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-950 shrink-0" />
+          <span>Masuk Outlet</span>
+          <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-950 shrink-0" />
+        </button>
       </div>
 
-      {/* Bottom Smooth Loading Indicator */}
-      <div className="relative z-10 px-6 pb-8 max-w-xs w-full mx-auto space-y-2">
+      {/* Bottom Smooth Loading Indicator (never overlaps Masuk Outlet button) */}
+      <div className="relative z-10 shrink-0 px-6 pb-6 sm:pb-8 pt-3 max-w-xs w-full mx-auto space-y-2">
         <div className="h-1.5 w-full bg-emerald-950/60 rounded-full overflow-hidden">
           <div
             className="h-full w-full bg-amber-400 rounded-full origin-left"
             style={{
-              animation: `tehkota-progress ${Math.max(1200, durationMs - 200)}ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+              animation: `tehkota-progress ${Math.max(1200, durationMs)}ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
             }}
           />
         </div>
-        <p className="text-[11px] text-center text-emerald-200/80 font-medium">
+        <p className="text-[11px] text-center text-emerald-200/85 font-medium">
           Menyiapkan data cabang &amp; sinkronisasi...
         </p>
       </div>

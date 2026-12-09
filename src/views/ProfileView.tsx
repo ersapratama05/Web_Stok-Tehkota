@@ -10,6 +10,7 @@ import {
   isSplashSoundEnabled,
   playSplashGreetingSound,
   setSplashSoundEnabled,
+  stopSplashGreetingSound,
 } from '../utils/splashSound';
 import {
   Mail,
@@ -138,6 +139,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onLogout }) => {
   const handleToggleSplashSound = (next: boolean) => {
     setSoundEnabled(next);
     setSplashSoundEnabled(next);
+    if (!next) {
+      stopSplashGreetingSound();
+    }
     setSoundStatusMsg(
       next
         ? 'Suara sapaan pembuka diaktifkan untuk kunjungan berikutnya.'

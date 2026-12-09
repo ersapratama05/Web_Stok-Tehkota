@@ -78,6 +78,7 @@ export function stopSplashGreetingSound(): void {
 export async function playSplashGreetingSound(options?: {
   force?: boolean;
   onEnded?: () => void;
+  onError?: () => void;
 }): Promise<PlaySplashSoundResult> {
   if (!options?.force && !isSplashSoundEnabled()) {
     return { played: false, blocked: false };
@@ -98,19 +99,20 @@ export async function playSplashGreetingSound(options?: {
     audio.volume = 0.95;
     activeAudio = audio;
 
-    const cleanup = (notifyEnded: boolean) => {
+    const cleanup = (notifyEnded: boolean, notifyError: boolean) => {
       if (activeAudio === audio) {
         activeAudio = null;
       }
       audio.onended = null;
       audio.onerror = null;
-      if (notifyEnded && epoch === activePlayEpoch) {
-        options?.onEnded?.();
+      if (epoch === activePlayEpoch) {
+        if (notifyEnded) options?.onEnded?.();
+        if (notifyError) options?.onError?.();
       }
     };
 
-    audio.onended = () => cleanup(true);
-    audio.onerror = () => cleanup(false);
+    audio.onended = () => cleanup(true, false);
+    audio.onerror = () => cleanup(false, true);
 
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.then === 'function') {
