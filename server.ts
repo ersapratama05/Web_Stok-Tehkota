@@ -32,7 +32,8 @@ async function startServer() {
               filePath.endsWith('.html') ||
               filePath.endsWith('sw.js') ||
               filePath.endsWith('.webmanifest') ||
-              filePath.endsWith('registerSW.js')
+              filePath.endsWith('registerSW.js') ||
+              filePath.endsWith('version.json')
             ) {
               res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
               res.setHeader('Pragma', 'no-cache');

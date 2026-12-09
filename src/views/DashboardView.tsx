@@ -35,6 +35,11 @@ interface DashboardViewProps {
   onNavigateToAi: () => void;
   onNavigateToPengiriman?: () => void;
   onViewRecordDetail: (record: RekapRecord) => void;
+  initialBranchData?: {
+    branch: Branch;
+    stats: DashboardStats;
+    ownerSummary?: OwnerSummaryData | null;
+  } | null;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -43,16 +48,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateToAi,
   onNavigateToPengiriman,
   onViewRecordDetail,
+  initialBranchData,
 }) => {
   const { user, activeBranch, setActiveBranch, refreshCentralData, setSyncStatus, setLastSavedTime } = useAuth();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [ownerSummary, setOwnerSummary] = useState<OwnerSummaryData | null>(null);
+  const hasMatchingInitial = Boolean(initialBranchData && initialBranchData.branch === activeBranch);
+  const [stats, setStats] = useState<DashboardStats | null>(() =>
+    hasMatchingInitial && initialBranchData ? initialBranchData.stats : null
+  );
+  const [ownerSummary, setOwnerSummary] = useState<OwnerSummaryData | null>(() =>
+    hasMatchingInitial && initialBranchData ? initialBranchData.ownerSummary ?? null : null
+  );
   const [summaryPeriod, setSummaryPeriod] = useState<'today' | 'yesterday' | '7days' | '30days' | 'month' | 'custom'>('month');
   const [summaryMonth, setSummaryMonth] = useState<string>(getCurrentMonthStr());
   const [customStart, setCustomStart] = useState<string>(getYesterdayDateStr());
   const [customEnd, setCustomEnd] = useState<string>(getTodayDateStr());
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(() => !hasMatchingInitial);
   const [error, setError] = useState<string | null>(null);
+  const skipInitialFetchRef = React.useRef<boolean>(hasMatchingInitial);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [resetTargetBranch, setResetTargetBranch] = useState<Branch | 'All' | null>(null);
   const [resetIncludeTransfers, setResetIncludeTransfers] = useState<boolean>(false);
@@ -163,6 +175,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     fetchDashboardData();
   }, [fetchDashboardData]);
 

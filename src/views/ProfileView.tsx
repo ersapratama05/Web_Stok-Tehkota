@@ -1,10 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useAppUpdate } from '../context/AppUpdateContext';
 import { BackupSnapshotMeta, Branch, User as AppUser } from '../types';
 import { apiFetch } from '../utils/api';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { APP_VERSION, APP_RELEASE_DATE, RELEASE_HISTORY } from '../utils/version';
+import {
+  isSplashSoundEnabled,
+  playSplashGreetingSound,
+  setSplashSoundEnabled,
+} from '../utils/splashSound';
 import {
   Mail,
   Store,
@@ -21,6 +27,8 @@ import {
   AlertTriangle,
   Plus,
   ShieldCheck,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 interface ProfileViewProps {
@@ -28,9 +36,23 @@ interface ProfileViewProps {
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ onLogout }) => {
-  const { user, activeBranch, setActiveBranch, logout, isOnline } = useAuth();
+  const { user, activeBranch, setActiveBranch, logout, isOnline, triggerSync } = useAuth();
+  const {
+    currentVersion,
+    latestVersion,
+    updateAvailable,
+    isChecking,
+    isApplyingUpdate,
+    lastCheckedAt,
+    updateError,
+    pendingStatus,
+    checkForUpdates,
+    applyUpdate,
+  } = useAppUpdate();
   const { isInstalled } = usePWAInstall();
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isSplashSoundEnabled());
+  const [soundStatusMsg, setSoundStatusMsg] = useState<string | null>(null);
+  const [manualCheckFeedback, setManualCheckFeedback] = useState<string | null>(null);
 
   // Storage & Health Metadata
   const [storageInfo, setStorageInfo] = useState<{
@@ -96,25 +118,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onLogout }) => {
     loadSystemAndAdminData();
   }, [loadSystemAndAdminData]);
 
-  const handleForceUpdate = async () => {
-    setIsRefreshing(true);
-    try {
-      if ('serviceWorker' in navigator) {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        for (const reg of registrations) {
-          await reg.unregister();
-        }
-      }
-      if ('caches' in window) {
-        const names = await caches.keys();
-        for (const n of names) {
-          await caches.delete(n);
-        }
-      }
-    } catch (e) {
-      console.warn('Error clearing cache:', e);
+  const handleCheckUpdateClick = async () => {
+    setManualCheckFeedback(null);
+    const hasUpdate = await checkForUpdates(true);
+    if (hasUpdate) {
+      setManualCheckFeedback(`Pembaruan versi v${latestVersion} tersedia dan siap diterapkan.`);
+    } else {
+      setManualCheckFeedback(`Aplikasi sudah menggunakan versi terbaru (v${currentVersion}).`);
     }
-    window.location.href = window.location.origin + window.location.pathname + '?update=' + Date.now();
+  };
+
+  const handleApplyUpdateClick = async (confirmPending = false) => {
+    await applyUpdate({
+      confirmWithPending: confirmPending,
+      onSyncBeforeUpdate: triggerSync,
+    });
+  };
+
+  const handleToggleSplashSound = (next: boolean) => {
+    setSoundEnabled(next);
+    setSplashSoundEnabled(next);
+    setSoundStatusMsg(
+      next
+        ? 'Suara sapaan pembuka diaktifkan untuk kunjungan berikutnya.'
+        : 'Suara sapaan pembuka dinonaktifkan.'
+    );
+  };
+
+  const handlePreviewSplashSound = async () => {
+    setSoundStatusMsg(null);
+    const res = await playSplashGreetingSound({ force: true });
+    if (res.blocked) {
+      setSoundStatusMsg('Browser memblokir audio otomatis. Coba ketuk tombol sekali lagi.');
+    } else if (res.played) {
+      setSoundStatusMsg('Memutar suara sapaan Teh Kota.');
+    }
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -634,32 +672,93 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onLogout }) => {
         </div>
       </div>
 
-      {/* Version & Update Management Card */}
-      <div className="bg-white rounded-2xl border-2 border-emerald-500/50 shadow-sm p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
+      {/* Splash Sound Preference Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <RefreshCw className={`w-5 h-5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              {soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-500" />}
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
-                  Manajemen Update Aplikasi &amp; Pembaruan
-                </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950">
-                  v{APP_VERSION} Terpasang
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Tanggal Rilis: {APP_RELEASE_DATE} • Status: <span className="text-emerald-700 font-bold">Terbaru &amp; Aman</span>
+              <h3 className="text-sm font-bold text-slate-900">Suara Pembuka Teh Kota</h3>
+              <p className="text-xs text-slate-600">
+                Putar suara sapaan singkat saat aplikasi dibuka atau dimuat ulang.
               </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0">
+            <button
+              type="button"
+              onClick={() => handleToggleSplashSound(true)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                soundEnabled ? 'bg-emerald-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ON
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleSplashSound(false)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                !soundEnabled ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              OFF
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <span className="text-xs text-slate-600">
+            {soundStatusMsg || (soundEnabled ? 'Status saat ini: Suara Aktif (ON)' : 'Status saat ini: Suara Nonaktif (OFF)')}
+          </span>
+          <button
+            type="button"
+            onClick={handlePreviewSplashSound}
+            className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Putar Suara Sapaan</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Version & Update Management Card */}
+      <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <RefreshCw className={`w-5 h-5 ${isChecking || isApplyingUpdate ? 'animate-spin' : ''}`} />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Versi Aplikasi &amp; Pembaruan Sistem
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                Versi Terpasang: <strong className="font-mono text-slate-900">v{currentVersion}</strong>
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                Rilis {APP_RELEASE_DATE}
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                Versi Terbaru Server: <strong className="font-mono text-emerald-800">v{latestVersion}</strong>
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <span className={updateAvailable ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                  {updateAvailable ? 'Pembaruan Tersedia' : 'Sudah Versi Terbaru'}
+                </span>
+              </p>
+              {lastCheckedAt && (
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Terakhir diperiksa: {new Date(lastCheckedAt).toLocaleTimeString('id-ID')} WIB
+                </p>
+              )}
             </div>
           </div>
         </div>
 
         <div className="space-y-2 pt-2 border-t border-slate-100">
           <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-            Riwayat Pembaruan &amp; Fitur Baru:
+            Riwayat Pembaruan &amp; Fitur Baru (v{APP_VERSION}):
           </span>
           <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
             {RELEASE_HISTORY.map((rel) => (
@@ -678,19 +777,63 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onLogout }) => {
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-2 pt-3">
-          <p className="leading-relaxed">
-            Jika perangkat kasir belum menampilkan pembaruan versi {APP_VERSION}, tekan tombol ini untuk menyegarkan cache aplikasi tanpa menghapus data rekapan di server.
-          </p>
-          <button
-            type="button"
-            onClick={handleForceUpdate}
-            disabled={isRefreshing}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white font-bold text-xs shadow-md transition active:scale-95"
+        {pendingStatus?.hasAnyPending && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+            <div className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Masih terdapat data lokal / draf yang belum disimpan penuh</span>
+            </div>
+            <p className="text-[11px] text-amber-800">
+              Simpan atau sinkronkan rekapan terlebih dahulu, atau lanjutkan pembaruan dengan aman (draf lokal tidak dihapus).
+            </p>
+          </div>
+        )}
+
+        {(manualCheckFeedback || updateError) && (
+          <div
+            className={`p-3 rounded-xl border text-xs font-medium ${
+              updateError
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 text-amber-300 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Memeriksa & Memperbarui Sistem...' : 'Periksa Pembaruan & Muat Ulang'}</span>
-          </button>
+            {updateError || manualCheckFeedback}
+          </div>
+        )}
+
+        <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-2.5">
+          <p className="leading-relaxed">
+            Setiap perangkat cabang dapat memilih waktu pembaruan sendiri. Pembaruan tidak menghapus data rekapan, draf lokal, maupun sesi login Anda.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={handleCheckUpdateClick}
+              disabled={isChecking || isApplyingUpdate}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-emerald-900 border border-emerald-300 font-bold text-xs transition active:scale-95 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${isChecking ? 'animate-spin' : ''}`} />
+              <span>{isChecking ? 'Memeriksa Versi...' : 'Periksa Pembaruan'}</span>
+            </button>
+
+            {updateAvailable && (
+              <button
+                type="button"
+                onClick={() => handleApplyUpdateClick(Boolean(pendingStatus?.hasAnyPending))}
+                disabled={isApplyingUpdate}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white font-bold text-xs shadow-md transition active:scale-95 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 text-amber-300 ${isApplyingUpdate ? 'animate-spin' : ''}`} />
+                <span>
+                  {isApplyingUpdate
+                    ? 'Memperbarui Aplikasi...'
+                    : pendingStatus?.hasAnyPending
+                    ? 'Lanjut Perbarui Sekarang'
+                    : 'Perbarui Sekarang'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

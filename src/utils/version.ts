@@ -1,6 +1,6 @@
-export const APP_VERSION = '1.4.0';
-export const APP_RELEASE_DATE = '14 November 2026';
-export const APP_BUILD_NAME = 'Database Cloud Terpusat, Pengiriman Barang Antarcabang & Dashboard Owner v1.4.0';
+export const APP_VERSION = '1.4.1';
+export const APP_RELEASE_DATE = '09 Desember 2026';
+export const APP_BUILD_NAME = 'Splash Screen Mascot Teh Kota & Sistem Pembaruan PWA Terkontrol v1.4.1';
 
 export interface ReleaseNote {
   version: string;
@@ -10,6 +10,17 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_HISTORY: ReleaseNote[] = [
+  {
+    version: '1.4.1',
+    date: '09 Des 2026',
+    title: 'Animasi Pembuka Teh Kota & Pembaruan Aplikasi Terkontrol',
+    features: [
+      'Animasi pembuka (Splash Screen) dengan maskot gelas Teh Kota, logo resmi, dan transisi halus tanpa menghambat proses login maupun sinkronisasi database.',
+      'Suara sapaan khas Teh Kota dengan pengaturan ON/OFF tersimpan serta tombol aktivasi aman saat autoplay diblokir browser.',
+      'Sistem deteksi pembaruan versi nyata (PWA & Service Worker) kompatibel dengan Vercel: pilihan PERBARUI SEKARANG atau NANTI SAJA tanpa menghapus draf, data lokal, maupun sesi login.',
+      'Penyesuaian daftar menu aktif (menghapus Choco Series dan menambahkan bahan pokok OREO CRUMBLE) dengan data historis tetap aman.',
+    ],
+  },
   {
     version: '1.4.0',
     date: '14 Nov 2026',

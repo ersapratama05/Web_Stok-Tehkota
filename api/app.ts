@@ -4,6 +4,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createInitialStockRows, TEH_KOTA_ITEMS } from '../src/utils/itemsList';
+import { APP_BUILD_NAME, APP_RELEASE_DATE, APP_VERSION } from '../src/utils/version';
 import {
   calculateHabisGula,
   calculateOmsetAkhir,
@@ -67,7 +68,7 @@ app.use('/api', (_req, res, next) => {
 });
 
 // Serve PWA and static assets from dist explicitly with no-cache headers
-app.get(['/sw.js', '/manifest.webmanifest', '/registerSW.js', /^\/workbox-.*\.js$/], (req, res, next) => {
+app.get(['/sw.js', '/manifest.webmanifest', '/registerSW.js', '/version.json', /^\/workbox-.*\.js$/], (req, res, next) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -76,6 +77,14 @@ app.get(['/sw.js', '/manifest.webmanifest', '/registerSW.js', /^\/workbox-.*\.js
     return res.sendFile(filePath);
   }
   next();
+});
+
+app.get('/api/version', (_req, res) => {
+  res.json({
+    version: APP_VERSION,
+    releaseDate: APP_RELEASE_DATE,
+    buildName: APP_BUILD_NAME,
+  });
 });
 
 const ai = new GoogleGenAI({
@@ -510,8 +519,8 @@ app.get('/api', async (_req, res) => {
   await db.init();
   res.json({
     status: 'ok',
-    message: 'Teh Kota Backend API v1.4.0',
-    version: '1.4.0',
+    message: `Teh Kota Backend API v${APP_VERSION}`,
+    version: APP_VERSION,
     storage: db.getStorageInfo(),
     timestamp: new Date().toISOString(),
   });
@@ -527,7 +536,7 @@ app.get('/api/health', async (_req, res) => {
   res.json({
     status: 'ok',
     app: 'Rekapan Teh Kota API',
-    version: '1.4.0',
+    version: APP_VERSION,
     storage: db.getStorageInfo(),
     defaultSecretWarning: isUsingDefaultSecret(),
     recordsCount: records.length,
@@ -2069,7 +2078,7 @@ app.get('/api/backups/export', requireAuth, requireAdmin, async (_req, res) => {
   // Strip password hashes from downloadable export for security
   const safeExport = {
     exportedAt: new Date().toISOString(),
-    appVersion: '1.4.0',
+    appVersion: APP_VERSION,
     records: snapshot.records,
     transfers: snapshot.transfers,
     auditLogs: snapshot.auditLogs,

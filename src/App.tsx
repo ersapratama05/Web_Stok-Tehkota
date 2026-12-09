@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppUpdateProvider } from './context/AppUpdateContext';
 import { Header } from './components/Header';
 import { BottomNav, DesktopSubNav, ActiveTab } from './components/BottomNav';
+import { SplashScreen } from './components/SplashScreen';
+import { BranchLoadingScreen } from './components/BranchLoadingScreen';
+import { UpdateAvailableBanner } from './components/UpdateAvailableBanner';
 import { DashboardView } from './views/DashboardView';
 import { RekapanFormView } from './views/RekapanFormView';
 import { PengirimanView } from './views/PengirimanView';
@@ -10,17 +14,113 @@ import { AiAnalysisView } from './views/AiAnalysisView';
 import { ProfileView } from './views/ProfileView';
 import { LoginView } from './views/LoginView';
 import { HistoryDetailModal } from './views/HistoryDetailModal';
-import { BranchTransfer, RekapRecord } from './types';
+import { Branch, BranchTransfer, DashboardStats, OwnerSummaryData, RekapRecord, User } from './types';
 import { apiFetch } from './utils/api';
+import { setCachedRecords } from './utils/storage';
+import { prepareBranchWorkspace, resolveAccessibleBranch } from './utils/branchPreparation';
 import { WifiOff } from 'lucide-react';
 
+interface PrefetchedBranchData {
+  branch: Branch;
+  stats: DashboardStats;
+  ownerSummary?: OwnerSummaryData | null;
+}
+
 function AppContent() {
-  const { user, isOnline, setActiveBranch } = useAuth();
+  const { user, activeBranch, isOnline, setActiveBranch, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [selectedRecordForDetail, setSelectedRecordForDetail] = useState<RekapRecord | null>(null);
   const [rekapFormTargetDate, setRekapFormTargetDate] = useState<string | undefined>(undefined);
   const [rekapFormTargetRecordId, setRekapFormTargetRecordId] = useState<string | undefined>(undefined);
   const [pendingTransferCount, setPendingTransferCount] = useState<number>(0);
+
+  // Loading state exclusively during transition from successful login to branch workspace
+  const [prepStatus, setPrepStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [prepError, setPrepError] = useState<string | null>(null);
+  const [prefetchedBranchData, setPrefetchedBranchData] = useState<PrefetchedBranchData | null>(null);
+
+  const prevUserRef = useRef<User | null>(user);
+  const prepAbortRef = useRef<AbortController | null>(null);
+  const prepEpochRef = useRef<number>(0);
+
+  const runBranchPreparation = useCallback(
+    async (targetUser: User, preferredBranch: Branch) => {
+      if (prepAbortRef.current) {
+        prepAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      prepAbortRef.current = controller;
+      const epoch = ++prepEpochRef.current;
+
+      setPrepStatus('loading');
+      setPrepError(null);
+
+      try {
+        const result = await prepareBranchWorkspace({
+          preferredBranch,
+          fallbackUser: targetUser,
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted || epoch !== prepEpochRef.current) return;
+
+        setCachedRecords(result.records);
+        setActiveBranch(result.activeBranch);
+        setPendingTransferCount(result.pendingTransferCount);
+        setPrefetchedBranchData({
+          branch: result.activeBranch,
+          stats: result.dashboardStats,
+          ownerSummary: result.ownerSummary,
+        });
+        setActiveTab('dashboard');
+        setPrepStatus('idle');
+        setPrepError(null);
+      } catch (err: unknown) {
+        if (controller.signal.aborted || epoch !== prepEpochRef.current) return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal menyiapkan data cabang. Silakan coba lagi.';
+        setPrepError(message);
+        setPrepStatus('error');
+      }
+    },
+    [setActiveBranch]
+  );
+
+  // Detect fresh login transition synchronously to avoid any flash of Dashboard before Loading screen
+  const isFreshLoginTransition = prevUserRef.current === null && user !== null;
+
+  useEffect(() => {
+    const prevUser = prevUserRef.current;
+    if (!user) {
+      prevUserRef.current = null;
+      if (prepAbortRef.current) {
+        prepAbortRef.current.abort();
+        prepAbortRef.current = null;
+      }
+      prepEpochRef.current++;
+      setPrepStatus('idle');
+      setPrepError(null);
+      setPrefetchedBranchData(null);
+      return;
+    }
+
+    if (prevUser === null) {
+      prevUserRef.current = user;
+      runBranchPreparation(user, activeBranch);
+    } else {
+      prevUserRef.current = user;
+    }
+  }, [user, activeBranch, runBranchPreparation]);
+
+  useEffect(() => {
+    return () => {
+      if (prepAbortRef.current) {
+        prepAbortRef.current.abort();
+      }
+    };
+  }, []);
 
   const fetchPendingTransfersCount = useCallback(async () => {
     if (!user) {
@@ -44,8 +144,9 @@ function AppContent() {
   }, [user]);
 
   useEffect(() => {
+    if (isFreshLoginTransition || prepStatus !== 'idle') return;
     fetchPendingTransfersCount();
-  }, [fetchPendingTransfersCount, activeTab]);
+  }, [fetchPendingTransfersCount, activeTab, isFreshLoginTransition, prepStatus]);
 
   useEffect(() => {
     const handleSync = () => fetchPendingTransfersCount();
@@ -62,14 +163,33 @@ function AppContent() {
     return <LoginView onLoginSuccess={() => setActiveTab('dashboard')} />;
   }
 
+  // Show Branch Preparation Loading Screen after successful login until user, session, & branch data finish loading
+  if (isFreshLoginTransition || prepStatus === 'loading' || prepStatus === 'error') {
+    const targetBranch = resolveAccessibleBranch(user, activeBranch);
+    return (
+      <BranchLoadingScreen
+        targetBranch={targetBranch}
+        isAdmin={user.role === 'admin'}
+        error={prepStatus === 'error' ? prepError : null}
+        onRetry={() => runBranchPreparation(user, activeBranch)}
+        onBackToLogin={() => {
+          logout();
+          setActiveTab('dashboard');
+        }}
+      />
+    );
+  }
+
   // Navigation handlers
   const handleNavigateToRekap = (date?: string) => {
+    setPrefetchedBranchData(null);
     setRekapFormTargetDate(date);
     setRekapFormTargetRecordId(undefined);
     setActiveTab('rekapan');
   };
 
   const handleEditRecord = (record: RekapRecord) => {
+    setPrefetchedBranchData(null);
     if (user.role === 'admin' || user.branch === record.branch) {
       setActiveBranch(record.branch);
     }
@@ -79,6 +199,9 @@ function AppContent() {
   };
 
   const handleTabChange = (tab: ActiveTab) => {
+    if (tab !== 'dashboard') {
+      setPrefetchedBranchData(null);
+    }
     if (tab === 'rekapan') {
       setRekapFormTargetDate(undefined);
       setRekapFormTargetRecordId(undefined);
@@ -113,6 +236,7 @@ function AppContent() {
         {/* Tab Views */}
         {activeTab === 'dashboard' && (
           <DashboardView
+            initialBranchData={prefetchedBranchData}
             onNavigateToRekap={handleNavigateToRekap}
             onNavigateToLaporan={() => setActiveTab('laporan')}
             onNavigateToAi={() => setActiveTab('analisis')}
@@ -176,9 +300,15 @@ function AppContent() {
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <AppUpdateProvider>
+      <AuthProvider>
+        <AppContent />
+        <UpdateAvailableBanner suppress={showSplash} />
+        {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
+      </AuthProvider>
+    </AppUpdateProvider>
   );
 }

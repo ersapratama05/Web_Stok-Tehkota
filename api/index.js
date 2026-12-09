@@ -72,6 +72,11 @@ function createInitialStockRows(previousStMap) {
   });
 }
 
+// src/utils/version.ts
+var APP_VERSION = "1.4.1";
+var APP_RELEASE_DATE = "09 Desember 2026";
+var APP_BUILD_NAME = "Splash Screen Mascot Teh Kota & Sistem Pembaruan PWA Terkontrol v1.4.1";
+
 // src/utils/calculations.ts
 var JAKARTA_TIMEZONE = "Asia/Jakarta";
 function calculateStokAkhir(sa, inQty, outQty) {
@@ -1399,7 +1404,7 @@ app.use("/api", (_req, res, next) => {
   res.setHeader("Surrogate-Control", "no-store");
   next();
 });
-app.get(["/sw.js", "/manifest.webmanifest", "/registerSW.js", /^\/workbox-.*\.js$/], (req, res, next) => {
+app.get(["/sw.js", "/manifest.webmanifest", "/registerSW.js", "/version.json", /^\/workbox-.*\.js$/], (req, res, next) => {
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
@@ -1408,6 +1413,13 @@ app.get(["/sw.js", "/manifest.webmanifest", "/registerSW.js", /^\/workbox-.*\.js
     return res.sendFile(filePath);
   }
   next();
+});
+app.get("/api/version", (_req, res) => {
+  res.json({
+    version: APP_VERSION,
+    releaseDate: APP_RELEASE_DATE,
+    buildName: APP_BUILD_NAME
+  });
 });
 var ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -1712,8 +1724,8 @@ app.get("/api", async (_req, res) => {
   await db.init();
   res.json({
     status: "ok",
-    message: "Teh Kota Backend API v1.4.0",
-    version: "1.4.0",
+    message: `Teh Kota Backend API v${APP_VERSION}`,
+    version: APP_VERSION,
     storage: db.getStorageInfo(),
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
@@ -1728,7 +1740,7 @@ app.get("/api/health", async (_req, res) => {
   res.json({
     status: "ok",
     app: "Rekapan Teh Kota API",
-    version: "1.4.0",
+    version: APP_VERSION,
     storage: db.getStorageInfo(),
     defaultSecretWarning: isUsingDefaultSecret(),
     recordsCount: records.length,
@@ -2979,7 +2991,7 @@ app.get("/api/backups/export", requireAuth, requireAdmin, async (_req, res) => {
   const snapshot = await db.exportSnapshot();
   const safeExport = {
     exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    appVersion: "1.4.0",
+    appVersion: APP_VERSION,
     records: snapshot.records,
     transfers: snapshot.transfers,
     auditLogs: snapshot.auditLogs,
